@@ -20,6 +20,10 @@ jobs:
           docker version
 
       - name: Verify application
+        env: 
+          QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/campusdesk_test
+          QUARKUS_DATASOURCE_USERNAME: capstone
+          QUARKUS_DATASOURCE_PASSWORD: ${{ secrets.TEST_DB_PW }}
         run: |
           set -euo pipefail
           if [ -x ./mvnw ]; then
