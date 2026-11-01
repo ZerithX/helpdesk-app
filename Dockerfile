@@ -1,5 +1,3 @@
-# Rename to Dockerfile and adapt to the approved application.
-# Example for a packaged Quarkus JVM application.
 FROM eclipse-temurin:21-jre
 WORKDIR /work
 COPY target/quarkus-app/lib/ /work/lib/
