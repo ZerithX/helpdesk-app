@@ -36,6 +36,9 @@ jobs:
           fi
 
       - name: Build, scan, publish, and update GitOps desired state
+        # Hanya setelah merge ke main (event push). Pada pull_request cukup verify,
+        # supaya kode yang belum direview tidak ikut di-push ke registry dan ter-deploy ke dev.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GITOPS_PASSWORD: ${{ secrets.GITOPS_PASSWORD }}
         run: |
