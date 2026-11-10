@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { swaggerUI } from '@hono/swagger-ui';
 import type pg from 'pg';
 import type { Db } from './db/client.js';
+import { slaRoutes } from './modules/sla/sla.routes.js';
 import { unitRoutes } from './modules/unit/unit.routes.js';
 import { healthRoutes } from './platform/health.js';
 import { createMetrics } from './platform/metrics.js';
@@ -31,6 +32,7 @@ export function createApp({ db, pool }: AppDeps) {
 
   // Modul bisnis. Satu modul = satu folder di src/modules (modular monolith).
   app.route('/api/units', unitRoutes(db));
+  app.route('/api/sla-policies', slaRoutes(db));
 
   return app;
 }
