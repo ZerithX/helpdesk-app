@@ -14,26 +14,22 @@ jobs:
 
       - name: Tool versions
         run: |
-          java -version
-          mvn --version
-          node --version || true
+          node --version
+          npm --version
           docker version
 
       - name: Verify application
-        env: 
-          QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/campusdesk_test
-          QUARKUS_DATASOURCE_USERNAME: capstone
-          QUARKUS_DATASOURCE_PASSWORD: ${{ secrets.TEST_DB_PW }}
+        env:
+          # Runner berjalan di capstone-net (host mode), jadi bisa menjangkau postgres:5432 (T7).
+          # Nama DB wajib berakhiran _test: test/global-setup.ts mengosongkan skemanya.
+          DB_URL: jdbc:postgresql://postgres:5432/campusdesk_test
+          DB_USER: capstone
+          DB_PASSWORD: ${{ secrets.TEST_DB_PW }}
         run: |
           set -euo pipefail
-          if [ -x ./mvnw ]; then
-            ./mvnw -B verify
-          elif [ -f pom.xml ]; then
-            mvn -B verify
-          else
-            echo "No Maven project detected. Replace this step with the approved build/test command."
-            exit 1
-          fi
+          npm ci
+          npm run typecheck
+          npm test
 
       - name: Build, scan, publish, and update GitOps desired state
         # Hanya setelah merge ke main (event push). Pada pull_request cukup verify,

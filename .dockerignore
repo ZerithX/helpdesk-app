@@ -1,7 +1,13 @@
 .git
+.gitea
 .idea
 .vscode
 node_modules
-*.log
+dist
+test
+coverage
+target
 evidence
-
+*.log
+.env
+.env.*
