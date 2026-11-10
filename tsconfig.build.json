@@ -1,0 +1,10 @@
+{
+  // Build produksi: hanya src/ dikompilasi ke dist/ (tes dan file config tidak ikut ke image).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}
