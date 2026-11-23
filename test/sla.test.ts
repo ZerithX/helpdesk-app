@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { createTestApp } from './helpers.js';
+import { bearer, createTestApp, tokens } from './helpers.js';
 
 const { app, close } = createTestApp();
 afterAll(close);
@@ -8,7 +8,7 @@ type SlaPolicy = { priority: string; responseMinutes: number; resolveMinutes: nu
 
 describe('GET /api/sla-policies', () => {
   it('mengembalikan 4 prioritas hasil seed, dari paling mendesak', async () => {
-    const res = await app.request('/api/sla-policies');
+    const res = await app.request('/api/sla-policies', bearer(await tokens.usera()));
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as SlaPolicy[];
@@ -23,7 +23,7 @@ describe('GET /api/sla-policies', () => {
 
 describe('GET /api/sla-policies/{priority}', () => {
   it('mengembalikan target SLA untuk prioritas yang valid', async () => {
-    const res = await app.request('/api/sla-policies/KRITIS');
+    const res = await app.request('/api/sla-policies/KRITIS', bearer(await tokens.usera()));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ priority: 'KRITIS', responseMinutes: 30, resolveMinutes: 240 });
@@ -31,14 +31,14 @@ describe('GET /api/sla-policies/{priority}', () => {
 
   // Kasus negatif: input di luar daftar prioritas ditolak sebelum menyentuh database.
   it('menolak prioritas yang tidak dikenal dengan 400', async () => {
-    const res = await app.request('/api/sla-policies/SUPER');
+    const res = await app.request('/api/sla-policies/SUPER', bearer(await tokens.usera()));
 
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: 'VALIDATION_ERROR' });
   });
 
   it('peka huruf besar-kecil: "kritis" bukan prioritas yang valid', async () => {
-    const res = await app.request('/api/sla-policies/kritis');
+    const res = await app.request('/api/sla-policies/kritis', bearer(await tokens.usera()));
 
     expect(res.status).toBe(400);
   });

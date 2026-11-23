@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseDbUrl } from '../src/config.js';
-import { createTestApp } from './helpers.js';
+import { bearer, createTestApp, tokens } from './helpers.js';
 
 const { app, close } = createTestApp();
 afterAll(close);
@@ -19,7 +19,7 @@ describe('endpoint platform (/q/...)', () => {
   });
 
   it('metrics berformat Prometheus dan mencatat request HTTP', async () => {
-    await app.request('/api/units');
+    await app.request('/api/units', bearer(await tokens.appadmin()));
     const res = await app.request('/q/metrics');
     expect(res.status).toBe(200);
     const text = await res.text();
