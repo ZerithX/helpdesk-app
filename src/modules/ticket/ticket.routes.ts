@@ -1,10 +1,12 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { authErrorResponses, ErrorSchema, validationHook } from '../../common/errors.js';
 import type { Db } from '../../db/client.js';
-import { CATEGORIES, PRIORITIES, STATUSES } from '../../db/schema.js';
+import { CATEGORIES, PRIORITIES, STATUSES, type TicketStatus } from '../../db/schema.js';
 import { getAuth, tenantScope, type AppEnv } from '../auth/auth.context.js';
 import { findTicket, listTickets, type TicketRow } from './ticket.repository.js';
 import { createTicket } from './ticket.service.js';
+import { changeStatus, type TransitionResult } from './ticket.workflow.js';
 
 const instant = () => z.string().openapi({ format: 'date-time', example: '2026-11-25T02:00:00.000Z' });
 
@@ -47,6 +49,11 @@ const CreateTicketSchema = z
   })
   .openapi('CreateTicket');
 
+const IdParams = z.object({
+  // Maksimal 15 digit: masih tepat sebagai number JavaScript.
+  id: z.string().regex(/^[1-9]\d{0,14}$/, 'harus bilangan bulat positif').openapi({ example: '1' }),
+});
+
 const badRequest = {
   400: { description: 'Input tidak valid', content: { 'application/json': { schema: ErrorSchema } } },
 };
@@ -85,10 +92,7 @@ const getTicketRoute = createRoute({
   tags: ['tickets'],
   summary: 'Detail tiket',
   request: {
-    params: z.object({
-      // Maksimal 15 digit: masih tepat sebagai number JavaScript.
-      id: z.string().regex(/^[1-9]\d{0,14}$/, 'harus bilangan bulat positif').openapi({ example: '1' }),
-    }),
+    params: IdParams,
   },
   responses: {
     200: { description: 'Tiket', content: { 'application/json': { schema: TicketSchema } } },
@@ -97,6 +101,40 @@ const getTicketRoute = createRoute({
     ...authErrorResponses,
   },
 });
+
+const transitionResponses = {
+  200: { description: 'Tiket setelah diubah', content: { 'application/json': { schema: TicketSchema } } },
+  404: { description: 'Tidak ada, atau milik unit lain', content: { 'application/json': { schema: ErrorSchema } } },
+  409: { description: 'Transisi status tidak diizinkan', content: { 'application/json': { schema: ErrorSchema } } },
+  ...badRequest,
+  ...authErrorResponses,
+};
+
+const assignRoute = createRoute({
+  method: 'post',
+  path: '/{id}/assign',
+  tags: ['tickets'],
+  summary: 'Ambil tiket (operator): OPEN → ASSIGNED',
+  request: { params: IdParams },
+  responses: transitionResponses,
+});
+
+const statusRoute = createRoute({
+  method: 'post',
+  path: '/{id}/status',
+  tags: ['tickets'],
+  summary: 'Ubah status (operator; pelapor hanya untuk CLOSED)',
+  request: {
+    params: IdParams,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: z.object({ status: z.enum(STATUSES) }).openapi('ChangeStatus') } },
+    },
+  },
+  responses: transitionResponses,
+});
+
+const notFound = { error: 'NOT_FOUND', message: 'Tiket tidak ditemukan' };
 
 // Ditulis per field: kolom baru di tabel tidak otomatis keluar lewat API.
 function toDto(t: TicketRow): z.infer<typeof TicketSchema> {
@@ -120,6 +158,19 @@ function toDto(t: TicketRow): z.infer<typeof TicketSchema> {
   };
 }
 
+function respond(c: Context<AppEnv>, result: TransitionResult, to: TicketStatus) {
+  switch (result.kind) {
+    case 'ok':
+      return c.json(toDto(result.ticket), 200);
+    case 'not_found':
+      return c.json(notFound, 404);
+    case 'forbidden':
+      return c.json({ error: 'FORBIDDEN', message: 'Tidak berhak mengubah status tiket ini' }, 403);
+    case 'conflict':
+      return c.json({ error: 'INVALID_TRANSITION', message: `Transisi ${result.from} → ${to} tidak diizinkan di endpoint ini` }, 409);
+  }
+}
+
 export function ticketRoutes(db: Db) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
 
@@ -139,8 +190,22 @@ export function ticketRoutes(db: Db) {
   router.openapi(getTicketRoute, async (c) => {
     const ticket = await findTicket(db, tenantScope(getAuth(c)), Number(c.req.valid('param').id));
     // Tiket unit lain dan tiket yang tidak ada dijawab sama (ADR 003): keberadaannya tidak bocor.
-    if (!ticket) return c.json({ error: 'NOT_FOUND', message: 'Tiket tidak ditemukan' }, 404);
+    if (!ticket) return c.json(notFound, 404);
     return c.json(toDto(ticket), 200);
+  });
+
+  router.openapi(assignRoute, async (c) => {
+    const auth = getAuth(c);
+    // Ditolak sebelum melihat tiket: jawabannya sama untuk tiket mana pun, jadi tidak membocorkan apa-apa.
+    if (auth.kind !== 'staff' || !auth.roles.includes('operator')) {
+      return c.json({ error: 'FORBIDDEN', message: 'Hanya operator yang boleh mengambil tiket' }, 403);
+    }
+    return respond(c, await changeStatus(db, auth, Number(c.req.valid('param').id), 'ASSIGNED', 'assign'), 'ASSIGNED');
+  });
+
+  router.openapi(statusRoute, async (c) => {
+    const { status } = c.req.valid('json');
+    return respond(c, await changeStatus(db, getAuth(c), Number(c.req.valid('param').id), status, 'status'), status);
   });
 
   return router;

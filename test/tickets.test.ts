@@ -133,7 +133,10 @@ describe('BE-4: GET /api/tickets', () => {
     const open = await list(await tokens.usera(), '?status=OPEN');
     expect(open.map((t) => t.id)).toContain(ticketA.id);
     expect(open.filter((t) => t.unit !== 'tenant-a')).toEqual([]);
-    expect(await list(await tokens.usera(), '?status=CLOSED')).toEqual([]);
+    expect(open.filter((t) => t.status !== 'OPEN')).toEqual([]);
+    const closed = await list(await tokens.usera(), '?status=CLOSED');
+    expect(closed.map((t) => t.id)).not.toContain(ticketA.id);
+    expect(closed.filter((t) => t.unit !== 'tenant-a' || t.status !== 'CLOSED')).toEqual([]);
   });
 
   it('tenant di query diabaikan', async () => {
