@@ -1,0 +1,147 @@
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import { authErrorResponses, ErrorSchema, validationHook } from '../../common/errors.js';
+import type { Db } from '../../db/client.js';
+import { CATEGORIES, PRIORITIES, STATUSES } from '../../db/schema.js';
+import { getAuth, tenantScope, type AppEnv } from '../auth/auth.context.js';
+import { findTicket, listTickets, type TicketRow } from './ticket.repository.js';
+import { createTicket } from './ticket.service.js';
+
+const instant = () => z.string().openapi({ format: 'date-time', example: '2026-11-25T02:00:00.000Z' });
+
+const TicketSchema = z
+  .object({
+    id: z.number().int(),
+    unit: z.string().openapi({ example: 'tenant-a' }),
+    title: z.string(),
+    description: z.string(),
+    category: z.enum(CATEGORIES),
+    priority: z.enum(PRIORITIES),
+    status: z.enum(STATUSES),
+    reporter: z.string(),
+    assignee: z.string().nullable(),
+    createdAt: instant(),
+    responseDueAt: instant(),
+    resolveDueAt: instant(),
+    firstResponseAt: instant().nullable(),
+    resolvedAt: instant().nullable(),
+    closedAt: instant().nullable(),
+  })
+  .openapi('Ticket');
+
+// PostgreSQL menolak karakter NUL di kolom teks; ditolak di sini supaya menjadi 400, bukan 500.
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((s) => !s.includes('\u0000'), 'tidak boleh berisi karakter NUL');
+
+// Sengaja tanpa unit/reporter/status: field lain di body dibuang oleh zod.
+const CreateTicketSchema = z
+  .object({
+    title: text(200).openapi({ example: 'Wi-Fi gedung A mati' }),
+    description: text(5000).openapi({ example: 'Sejak pukul 08.00, lantai 2' }),
+    category: z.enum(CATEGORIES),
+    priority: z.enum(PRIORITIES),
+  })
+  .openapi('CreateTicket');
+
+const badRequest = {
+  400: { description: 'Input tidak valid', content: { 'application/json': { schema: ErrorSchema } } },
+};
+
+const createTicketRoute = createRoute({
+  method: 'post',
+  path: '/',
+  tags: ['tickets'],
+  summary: 'Buat tiket (role user)',
+  description: 'Unit dan pelapor diambil dari token. Tenggat SLA dihitung dari prioritas.',
+  // required: tanpa ini, body dengan Content-Type selain JSON melewati validasi (sekarang ditolak 415).
+  request: { body: { required: true, content: { 'application/json': { schema: CreateTicketSchema } } } },
+  responses: {
+    201: { description: 'Tiket dibuat', content: { 'application/json': { schema: TicketSchema } } },
+    ...badRequest,
+    ...authErrorResponses,
+  },
+});
+
+const listTicketsRoute = createRoute({
+  method: 'get',
+  path: '/',
+  tags: ['tickets'],
+  summary: 'Daftar tiket yang boleh dilihat, terbaru dulu',
+  request: { query: z.object({ status: z.enum(STATUSES).optional() }) },
+  responses: {
+    200: { description: 'Daftar tiket', content: { 'application/json': { schema: z.array(TicketSchema) } } },
+    ...badRequest,
+    ...authErrorResponses,
+  },
+});
+
+const getTicketRoute = createRoute({
+  method: 'get',
+  path: '/{id}',
+  tags: ['tickets'],
+  summary: 'Detail tiket',
+  request: {
+    params: z.object({
+      // Maksimal 15 digit: masih tepat sebagai number JavaScript.
+      id: z.string().regex(/^[1-9]\d{0,14}$/, 'harus bilangan bulat positif').openapi({ example: '1' }),
+    }),
+  },
+  responses: {
+    200: { description: 'Tiket', content: { 'application/json': { schema: TicketSchema } } },
+    404: { description: 'Tidak ada, atau milik unit lain', content: { 'application/json': { schema: ErrorSchema } } },
+    ...badRequest,
+    ...authErrorResponses,
+  },
+});
+
+// Ditulis per field: kolom baru di tabel tidak otomatis keluar lewat API.
+function toDto(t: TicketRow): z.infer<typeof TicketSchema> {
+  const iso = (d: Date | null) => d?.toISOString() ?? null;
+  return {
+    id: t.id,
+    unit: t.unit,
+    title: t.title,
+    description: t.description,
+    category: t.category,
+    priority: t.priority,
+    status: t.status,
+    reporter: t.reporter,
+    assignee: t.assignee,
+    createdAt: t.createdAt.toISOString(),
+    responseDueAt: t.responseDueAt.toISOString(),
+    resolveDueAt: t.resolveDueAt.toISOString(),
+    firstResponseAt: iso(t.firstResponseAt),
+    resolvedAt: iso(t.resolvedAt),
+    closedAt: iso(t.closedAt),
+  };
+}
+
+export function ticketRoutes(db: Db) {
+  const router = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
+
+  router.openapi(createTicketRoute, async (c) => {
+    const auth = getAuth(c);
+    if (auth.kind !== 'tenant') {
+      return c.json({ error: 'FORBIDDEN', message: 'Hanya role user yang boleh membuat tiket' }, 403);
+    }
+    return c.json(toDto(await createTicket(db, auth, c.req.valid('json'))), 201);
+  });
+
+  router.openapi(listTicketsRoute, async (c) => {
+    const rows = await listTickets(db, tenantScope(getAuth(c)), c.req.valid('query').status);
+    return c.json(rows.map(toDto), 200);
+  });
+
+  router.openapi(getTicketRoute, async (c) => {
+    const ticket = await findTicket(db, tenantScope(getAuth(c)), Number(c.req.valid('param').id));
+    // Tiket unit lain dan tiket yang tidak ada dijawab sama (ADR 003): keberadaannya tidak bocor.
+    if (!ticket) return c.json({ error: 'NOT_FOUND', message: 'Tiket tidak ditemukan' }, 404);
+    return c.json(toDto(ticket), 200);
+  });
+
+  return router;
+}

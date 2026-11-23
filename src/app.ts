@@ -6,6 +6,7 @@ import type { AppEnv } from './modules/auth/auth.context.js';
 import { requireAuth } from './modules/auth/auth.middleware.js';
 import type { VerifyToken } from './modules/auth/token-verifier.js';
 import { slaRoutes } from './modules/sla/sla.routes.js';
+import { ticketRoutes } from './modules/ticket/ticket.routes.js';
 import { unitRoutes } from './modules/unit/unit.routes.js';
 import { healthRoutes } from './platform/health.js';
 import { createMetrics } from './platform/metrics.js';
@@ -50,6 +51,7 @@ export function createApp({ db, pool, verifyToken }: AppDeps) {
   // Modul bisnis. Satu modul = satu folder di src/modules (modular monolith).
   app.route('/api/units', unitRoutes(db));
   app.route('/api/sla-policies', slaRoutes(db));
+  app.route('/api/tickets', ticketRoutes(db));
 
   return app;
 }
