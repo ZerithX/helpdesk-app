@@ -32,6 +32,8 @@ test/                 tes Vitest terhadap DB tes
 | `POST /api/tickets` | Buat tiket (role user); unit dan pelapor dari token, tenggat SLA dihitung otomatis |
 | `GET /api/tickets[?status=]` | Daftar tiket: user hanya unitnya, operator/admin semua |
 | `GET /api/tickets/{id}` | Detail tiket; milik unit lain → 404 |
+| `POST /api/tickets/{id}/assign` | Operator mengambil tiket (OPEN → ASSIGNED) |
+| `POST /api/tickets/{id}/status` | Ubah status: operator; pelapor hanya RESOLVED → CLOSED; transisi lain → 409 |
 | `GET /q/health/live`, `/q/health/ready` | Liveness dan readiness probe (ready mengecek DB) |
 | `GET /q/metrics` | Metrik Prometheus |
 | `GET /q/swagger-ui`, `/q/openapi` | Swagger UI dan spesifikasi OpenAPI |
