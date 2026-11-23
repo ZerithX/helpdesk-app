@@ -1,5 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
-import { ErrorSchema, validationHook } from '../../common/errors.js';
+import { authErrorResponses, ErrorSchema, validationHook } from '../../common/errors.js';
 import type { Db } from '../../db/client.js';
 import { PRIORITIES } from '../../db/schema.js';
 import { findSlaPolicy, listSlaPolicies } from './sla.repository.js';
@@ -22,6 +22,7 @@ const listRoute = createRoute({
       description: 'Semua prioritas, dari paling mendesak',
       content: { 'application/json': { schema: z.array(SlaPolicySchema) } },
     },
+    ...authErrorResponses,
   },
 });
 
@@ -38,11 +39,12 @@ const getRoute = createRoute({
     200: { description: 'Target SLA', content: { 'application/json': { schema: SlaPolicySchema } } },
     400: { description: 'Prioritas tidak dikenal', content: { 'application/json': { schema: ErrorSchema } } },
     404: { description: 'Prioritas valid tapi belum punya target SLA', content: { 'application/json': { schema: ErrorSchema } } },
+    ...authErrorResponses,
   },
 });
 
-// Data referensi yang sama untuk semua tenant, sehingga aman dibaca sebelum auth (R2).
-// Setelah R2, endpoint ini tetap butuh login; perubahan nilai (PUT) khusus admin.
+// Data referensi yang sama untuk semua tenant: setiap pengguna yang login boleh membaca
+// (requireAuth di /api/*). Perubahan nilai lewat migrasi, bukan API (ADR-005).
 export function slaRoutes(db: Db) {
   const router = new OpenAPIHono({ defaultHook: validationHook });
 

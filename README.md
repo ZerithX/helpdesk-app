@@ -12,9 +12,11 @@ Arsitektur: modular monolith (satu modul bisnis = satu folder di `src/modules/`)
 src/
   index.ts            startup: migrasi DB -> buka port 8080 -> shutdown rapi saat SIGTERM
   app.ts              createApp(): merangkai semua route (dipakai server dan tes)
-  config.ts           baca env DB_URL / DB_USER / DB_PASSWORD / PORT
+  config.ts           baca env DB_* / PORT (loadConfig) dan OIDC_* (loadOidcConfig)
   db/                 koneksi (client.ts), skema (schema.ts), migrasi saat startup (migrate.ts)
+  modules/auth/       verifikasi JWT Keycloak, middleware requireAuth, TenantContext
   modules/unit/       modul Unit: route + repository
+  modules/sla/        target SLA per prioritas
   platform/           /q/health, /q/metrics (Prometheus)
 drizzle/              file migrasi SQL (berurutan, jangan edit yang sudah jalan)
 test/                 tes Vitest terhadap DB tes
@@ -24,12 +26,21 @@ test/                 tes Vitest terhadap DB tes
 
 | Path | Fungsi |
 |---|---|
-| `GET /api/units` | Daftar unit (tenant) |
+| `GET /api/units` | Unit yang boleh dilihat: user hanya unitnya, operator/admin semua |
+| `GET /api/sla-policies[/{priority}]` | Target SLA per prioritas |
 | `GET /q/health/live`, `/q/health/ready` | Liveness dan readiness probe (ready mengecek DB) |
 | `GET /q/metrics` | Metrik Prometheus |
 | `GET /q/swagger-ui`, `/q/openapi` | Swagger UI dan spesifikasi OpenAPI |
 
-Path `/q/...` sengaja sama dengan versi Quarkus sebelumnya, supaya probe di GitOps dan scrape Prometheus tidak berubah.
+Semua `/api/*` wajib header `Authorization: Bearer <access token Keycloak>`: tanpa token atau token tidak sah → 401, role `user` tanpa grup tenant → 403. Di Swagger UI, klik **Authorize** lalu tempel token. Ambil token selalu lewat `localhost:8081`, bukan `127.0.0.1` (ADR-012):
+
+```powershell
+$r = Invoke-RestMethod -Method Post http://localhost:8081/realms/capstone/protocol/openid-connect/token `
+  -Body @{grant_type="password"; client_id="capstone-app"; username="usera"; password="<password-lab>"}
+$r.access_token
+```
+
+Path `/q/...` tetap terbuka (kubelet dan Prometheus tidak membawa token) dan sengaja sama dengan versi Quarkus sebelumnya, supaya probe di GitOps dan scrape Prometheus tidak berubah.
 
 ## Menjalankan di laptop
 
@@ -66,6 +77,11 @@ Tes memakai DB `campusdesk_test`. Skemanya **dikosongkan** setiap kali tes jalan
 | `DB_USER` | `capstone` | ConfigMap |
 | `DB_PASSWORD` | — | Secret `capstone-app-secret` |
 | `PORT` | `8080` | default |
+| `OIDC_ISSUER` | `http://keycloak:8080/realms/capstone` | ConfigMap. Alamat Keycloak dari pod, untuk mengambil JWKS. **Wajib.** |
+| `OIDC_TOKEN_ISSUER` | `http://localhost:8081/realms/capstone` | ConfigMap. Nilai `iss` yang diterima; default = `OIDC_ISSUER` (ADR-012) |
+| `OIDC_CLIENT_ID` | `capstone-app` | default; klaim `azp` yang diterima |
+
+Tes tidak memakai variabel OIDC: token ditandatangani kunci lokal di `test/helpers.ts`, sehingga CI tidak butuh Keycloak.
 
 ## CI/CD
 
