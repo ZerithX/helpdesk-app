@@ -13,7 +13,7 @@ export const ErrorSchema = z
 export const authErrorResponses = {
   401: { description: 'Token tidak ada, tidak sah, atau kedaluwarsa', content: { 'application/json': { schema: ErrorSchema } } },
   403: { description: 'Token sah tapi role/unit tidak memenuhi', content: { 'application/json': { schema: ErrorSchema } } },
-} as const;
+};
 
 // Dipasang sebagai defaultHook di setiap router modul. Kalau input (path, query, body)
 // tidak lolos skema zod, kembalikan 400 dengan format ErrorSchema, bukan format bawaan zod.

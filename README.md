@@ -17,6 +17,7 @@ src/
   modules/auth/       verifikasi JWT Keycloak, middleware requireAuth, TenantContext
   modules/unit/       modul Unit: route + repository
   modules/sla/        target SLA per prioritas
+  modules/ticket/     tiket: route, service, repository (filter tenant terpusat)
   platform/           /q/health, /q/metrics (Prometheus)
 drizzle/              file migrasi SQL (berurutan, jangan edit yang sudah jalan)
 test/                 tes Vitest terhadap DB tes
@@ -28,6 +29,9 @@ test/                 tes Vitest terhadap DB tes
 |---|---|
 | `GET /api/units` | Unit yang boleh dilihat: user hanya unitnya, operator/admin semua |
 | `GET /api/sla-policies[/{priority}]` | Target SLA per prioritas |
+| `POST /api/tickets` | Buat tiket (role user); unit dan pelapor dari token, tenggat SLA dihitung otomatis |
+| `GET /api/tickets[?status=]` | Daftar tiket: user hanya unitnya, operator/admin semua |
+| `GET /api/tickets/{id}` | Detail tiket; milik unit lain → 404 |
 | `GET /q/health/live`, `/q/health/ready` | Liveness dan readiness probe (ready mengecek DB) |
 | `GET /q/metrics` | Metrik Prometheus |
 | `GET /q/swagger-ui`, `/q/openapi` | Swagger UI dan spesifikasi OpenAPI |
