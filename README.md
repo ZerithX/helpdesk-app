@@ -36,7 +36,7 @@ Semua `/api/*` wajib header `Authorization: Bearer <access token Keycloak>`: tan
 
 ```powershell
 $r = Invoke-RestMethod -Method Post http://localhost:8081/realms/capstone/protocol/openid-connect/token `
-  -Body @{grant_type="password"; client_id="capstone-app"; username="usera"; password="usera"}
+  -Body @{grant_type="password"; client_id="capstone-app"; username="usera"; password="<password-lab>"}
 $r.access_token
 ```
 
