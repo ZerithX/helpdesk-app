@@ -12,12 +12,16 @@ export interface CreateTicketInput {
 }
 
 // Hanya menerima auth 'tenant': unit dan pelapor selalu dari token, tidak pernah dari input.
-export async function createTicket(db: Db, auth: Extract<AuthContext, { kind: 'tenant' }>, input: CreateTicketInput) {
+export async function createTicket(
+  db: Db,
+  auth: Extract<AuthContext, { kind: 'tenant' }>,
+  input: CreateTicketInput,
+  createdAt: Date,
+) {
   const policy = await findSlaPolicy(db, input.priority);
   if (!policy) throw new Error(`sla_policy untuk ${input.priority} tidak ada`);
 
   // Satu nilai waktu dipakai untuk ketiganya, supaya selisihnya tepat sebesar target SLA (ADR 005).
-  const createdAt = new Date();
   const after = (minutes: number) => new Date(createdAt.getTime() + minutes * 60_000);
 
   const id = await insertTicket(db, {

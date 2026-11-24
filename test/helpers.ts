@@ -62,13 +62,13 @@ export const tokens = {
 export const bearer = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
 
 // App lengkap dengan koneksi ke DB tes dan verifikasi token berbasis kunci lokal. Panggil close() di afterAll.
-export function createTestApp() {
+export function createTestApp(opts: { now?: () => Date } = {}) {
   const { pool, db } = createDb(loadConfig().db);
   const verifyToken = createTokenVerifier({
     keys: createLocalJWKSet({ keys: [publicJwk] }),
     issuer: TEST_ISSUER,
     clientId: TEST_CLIENT_ID,
   });
-  const app = createApp({ db, pool, verifyToken });
-  return { app, close: () => pool.end() };
+  const app = createApp({ db, pool, verifyToken, now: opts.now });
+  return { app, db, pool, close: () => pool.end() };
 }

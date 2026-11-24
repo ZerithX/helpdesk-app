@@ -23,6 +23,7 @@ export async function changeStatus(
   id: number,
   to: TicketStatus,
   via: Endpoint,
+  now: Date,
 ): Promise<TransitionResult> {
   const scope = tenantScope(auth);
 
@@ -40,7 +41,7 @@ export async function changeStatus(
     const transition = permitted.find((t) => t.from === ticket.status);
     if (!transition) return { kind: 'conflict', from: ticket.status };
 
-    const moved = await moveTicket(tx, scope, id, transition, auth.username, new Date());
+    const moved = await moveTicket(tx, scope, id, transition, auth.username, now);
     // Status berubah oleh request lain di antara baca dan tulis.
     if (!moved) return { kind: 'conflict', from: ticket.status };
 
@@ -51,6 +52,7 @@ export async function changeStatus(
         action: transition.action,
         ticketId: id,
         unitId: moved.unitId,
+        at: now,
       });
     }
 
