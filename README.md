@@ -18,7 +18,9 @@ src/
   modules/unit/       modul Unit: route + repository
   modules/sla/        target SLA per prioritas
   modules/ticket/     tiket: route, service, repository (filter tenant terpusat)
+  modules/report/     laporan SLA per unit
   platform/           /q/health, /q/metrics (Prometheus)
+scripts/              seed data demo (tidak ikut ke image)
 drizzle/              file migrasi SQL (berurutan, jangan edit yang sudah jalan)
 test/                 tes Vitest terhadap DB tes
 ```
@@ -34,6 +36,7 @@ test/                 tes Vitest terhadap DB tes
 | `GET /api/tickets/{id}` | Detail tiket; milik unit lain → 404 |
 | `POST /api/tickets/{id}/assign` | Operator mengambil tiket (OPEN → ASSIGNED) |
 | `POST /api/tickets/{id}/status` | Ubah status: operator; pelapor hanya RESOLVED → CLOSED; transisi lain → 409 |
+| `GET /api/reports/sla` | Laporan SLA respons pertama per unit: user unitnya, admin semua, operator → 403 |
 | `GET /q/health/live`, `/q/health/ready` | Liveness dan readiness probe (ready mengecek DB) |
 | `GET /q/metrics` | Metrik Prometheus |
 | `GET /q/swagger-ui`, `/q/openapi` | Swagger UI dan spesifikasi OpenAPI |
@@ -58,6 +61,15 @@ Copy-Item .env.example .env          # isi DB_PASSWORD dari Final_Project/infras
 docker exec capstone-postgres psql -U capstone -c "CREATE DATABASE campusdesk_local;"   # sekali saja
 npm run dev
 ```
+
+## Data demo
+
+`npm run db:seed:dev` menambah 20 tiket `[demo]` (10 per unit, 4 breach). Aman diulang, tidak menghapus apa pun, dan butuh skema yang sudah dimigrasi (jalankan app sekali). DB selain `*_local`/`*_test` ditolak kecuali `SEED_CONFIRM=<nama-db>` diset.
+
+## Metrik bisnis
+
+- `campusdesk_tickets_created_total{tenant,priority}`: counter di memori, baca dengan `sum by (tenant) (increase(...[1h]))`. Data seed tidak terhitung.
+- `campusdesk_sla_breached_tickets{tenant}`: dihitung dari DB saat scrape, baca dengan `max by (tenant) (...)`. Kosong saat DB tidak terjangkau.
 
 ## Tes
 
