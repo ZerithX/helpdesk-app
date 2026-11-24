@@ -90,3 +90,32 @@ export async function moveTicket(
 export async function insertAudit(db: Executor, values: typeof auditLog.$inferInsert): Promise<void> {
   await db.insert(auditLog).values(values);
 }
+
+// Ringkasan SLA respons pertama per unit (BE-6). Breach dihitung saat query, bukan oleh scheduler,
+// sehingga aman dengan banyak replica (ADR 005). Tiket yang belum direspons dan belum lewat tenggat
+// belum punya hasil, jadi tidak masuk pembagi persentase.
+// LEFT JOIN dari units: unit tanpa tiket tetap muncul dengan jumlah 0.
+export function slaSummary(db: Db, scope: TenantScope, now: Date) {
+  const at = sql`${now.toISOString()}::timestamptz`;
+  const within = sql`${tickets.firstResponseAt} <= ${tickets.responseDueAt}`;
+  // Tepat di tenggat belum breach.
+  const breached = sql`coalesce(${tickets.firstResponseAt}, ${at}) > ${tickets.responseDueAt}`;
+  const decided = sql`(${within} OR ${breached})`;
+  return db
+    .select({
+      unit: units.code,
+      ticketCount: sql<number>`count(${tickets.id})::int`,
+      avgFirstResponseMinutes: sql<
+        number | null
+      >`round((avg(extract(epoch from ${tickets.firstResponseAt} - ${tickets.createdAt})) / 60)::numeric, 1)::float8`,
+      responseBreachedCount: sql<number>`(count(*) filter (where ${breached}))::int`,
+      responseWithinSlaPercent: sql<
+        number | null
+      >`round(100.0 * count(*) filter (where ${within}) / nullif(count(*) filter (where ${decided}), 0), 1)::float8`,
+    })
+    .from(units)
+    .leftJoin(tickets, eq(tickets.unitId, units.id))
+    .where(scope.kind === 'unit' ? eq(units.id, scope.unitId) : undefined)
+    .groupBy(units.code)
+    .orderBy(units.code);
+}

@@ -2,7 +2,7 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { authErrorResponses, ErrorSchema, validationHook } from '../../common/errors.js';
 import type { Db } from '../../db/client.js';
-import { CATEGORIES, PRIORITIES, STATUSES, type TicketStatus } from '../../db/schema.js';
+import { CATEGORIES, PRIORITIES, STATUSES, type Priority, type TicketStatus } from '../../db/schema.js';
 import { getAuth, tenantScope, type AppEnv } from '../auth/auth.context.js';
 import { findTicket, listTickets, type TicketRow } from './ticket.repository.js';
 import { createTicket } from './ticket.service.js';
@@ -171,7 +171,14 @@ function respond(c: Context<AppEnv>, result: TransitionResult, to: TicketStatus)
   }
 }
 
-export function ticketRoutes(db: Db) {
+export interface TicketDeps {
+  db: Db;
+  now: () => Date;
+  // Dipanggil setelah tiket tersimpan (metrik bisnis BE-8).
+  onCreated: (unit: string, priority: Priority) => void;
+}
+
+export function ticketRoutes({ db, now, onCreated }: TicketDeps) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: validationHook });
 
   router.openapi(createTicketRoute, async (c) => {
@@ -179,7 +186,9 @@ export function ticketRoutes(db: Db) {
     if (auth.kind !== 'tenant') {
       return c.json({ error: 'FORBIDDEN', message: 'Hanya role user yang boleh membuat tiket' }, 403);
     }
-    return c.json(toDto(await createTicket(db, auth, c.req.valid('json'))), 201);
+    const ticket = await createTicket(db, auth, c.req.valid('json'), now());
+    onCreated(ticket.unit, ticket.priority);
+    return c.json(toDto(ticket), 201);
   });
 
   router.openapi(listTicketsRoute, async (c) => {
@@ -200,12 +209,12 @@ export function ticketRoutes(db: Db) {
     if (auth.kind !== 'staff' || !auth.roles.includes('operator')) {
       return c.json({ error: 'FORBIDDEN', message: 'Hanya operator yang boleh mengambil tiket' }, 403);
     }
-    return respond(c, await changeStatus(db, auth, Number(c.req.valid('param').id), 'ASSIGNED', 'assign'), 'ASSIGNED');
+    return respond(c, await changeStatus(db, auth, Number(c.req.valid('param').id), 'ASSIGNED', 'assign', now()), 'ASSIGNED');
   });
 
   router.openapi(statusRoute, async (c) => {
     const { status } = c.req.valid('json');
-    return respond(c, await changeStatus(db, getAuth(c), Number(c.req.valid('param').id), status, 'status'), status);
+    return respond(c, await changeStatus(db, getAuth(c), Number(c.req.valid('param').id), status, 'status', now()), status);
   });
 
   return router;
